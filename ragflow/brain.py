@@ -47,7 +47,9 @@ INSTRUCTIONS:
 • Set "found" to false if the excerpts do not contain an answer, including when
   they only contain the question itself. Otherwise set it to true.
 • Format with short paragraphs, "-" or numbered lists and **bold** labels. No
-  headings or tables. Write equations in plain text with Unicode symbols, such as
+  headings or tables. Put a line break before every paragraph and list item, like this:
+    The steps are:\\n1. **First**: what happens [[1]].\\n2. **Second**: what follows [[2]].
+  Write equations in plain text with Unicode symbols, such as
   v = Σ wᵢxᵢ + b, never LaTeX.
 • Do NOT make up facts that are not in the context.
 • The app shows diagrams beside your answer, so never draw one yourself. For each

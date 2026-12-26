@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import glob
 import os
 import logging
 import re
@@ -40,7 +41,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 VISITORS_DIR = os.path.join(UPLOAD_DIR, "visitors")
-SAMPLE_PDF = os.path.join(BASE_DIR, "sample", "Sample - How Neural Networks Learn.pdf")
+SAMPLE_PDFS = sorted(glob.glob(os.path.join(glob.escape(BASE_DIR), "sample", "*.pdf")))
 VISITOR_COOKIE = "ragflow_visitor"
 
 # Most pages the confidence check reads, to bound its cost.
@@ -65,7 +66,7 @@ app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024
 app.config["PRIVATE_VISITORS"] = True
 
 shared_workspace = Workspace(VectorStore(), UPLOAD_DIR)
-visitor_workspaces = Workspaces(shared_workspace.store, VISITORS_DIR, SAMPLE_PDF)
+visitor_workspaces = Workspaces(shared_workspace.store, VISITORS_DIR, SAMPLE_PDFS)
 
 
 @app.before_request
