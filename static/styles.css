@@ -1038,6 +1038,11 @@ body, button, input, textarea {
   padding-left: 22px;
 }
 
+/* The answers sit inside the list of questions, which would make these bullets hollow */
+.exam-answer > ul {
+  list-style-type: disc;
+}
+
 .message-bubble li,
 .exam-answer li {
   margin: 4px 0;
