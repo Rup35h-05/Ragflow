@@ -962,7 +962,7 @@
 
   /**
    * Basic Markdown renderer
-   * Converts: **bold**, *italic*, `inline code`, ```code blocks```, newlines
+   * Converts: **bold**, *italic*, `inline code`, ```code blocks```, lists, newlines
    */
   function renderMarkdown(text) {
     if (!text) return '';
@@ -980,18 +980,65 @@
     // Bold (**text**)
     html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
 
-    // Italic (*text*)
-    html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
+    // Italic (*text*), but not the stars of a list or of a formula like a*b + c*d
+    html = html.replace(/(^|[^\w*])\*(?=[^\s*])(.*?[^\s*])\*(?![\w*])/gm, '$1<em>$2</em>');
 
-    // Newlines to <br> (but not inside <pre>)
+    // Lists, and newlines to <br> (but not inside <pre>)
     var parts = html.split(/(<pre>[\s\S]*?<\/pre>)/g);
     html = parts
       .map(function (part) {
         if (part.startsWith('<pre>')) return part;
-        return part.replace(/\n/g, '<br>');
+        return renderLines(part);
       })
       .join('');
 
+    return html;
+  }
+
+  // Turns "- item" and "1. item" lines into lists, nested by indentation
+  function renderLines(text) {
+    var html = '';
+    var open = []; // the lists being written, outermost first
+    var needsBreak = false;
+    var blanks = 0;
+
+    function closeList() {
+      html += '</li></' + open.pop().tag + '>';
+      needsBreak = false;
+    }
+
+    text.split('\n').forEach(function (line) {
+      var item = /^(\s*)(?:[-*•]|(\d{1,2})[.)])\s+(\S.*)$/.exec(line);
+      if (item) {
+        var indent = item[1].length;
+        var tag = item[2] ? 'ol' : 'ul';
+        while (open.length && open[open.length - 1].indent > indent) closeList();
+        var list = open[open.length - 1];
+        if (list && list.indent === indent && list.tag !== tag) {
+          closeList();
+          list = open[open.length - 1];
+        }
+        if (list && list.indent === indent) {
+          html += '</li>';
+        } else {
+          open.push({ tag: tag, indent: indent });
+          html += '<' + tag + '>';
+        }
+        // The written number is kept, since text can split a list in two
+        html += (item[2] ? '<li value="' + item[2] + '">' : '<li>') + item[3];
+        needsBreak = true;
+        blanks = 0;
+      } else if (!line.trim()) {
+        blanks++;
+      } else {
+        // Only an indented line directly below an item belongs to it
+        while (open.length && (blanks || !/^\s/.test(line))) closeList();
+        html += (needsBreak ? '<br>'.repeat(blanks + 1) : '') + line;
+        needsBreak = true;
+        blanks = 0;
+      }
+    });
+    while (open.length) closeList();
     return html;
   }
 
