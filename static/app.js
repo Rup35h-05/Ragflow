@@ -8,10 +8,23 @@
   // ── State ──
   const state = {
     apiKey: '',
+    hasServerKey: false, // the server has its own key, so visitors need none
     messages: [],
     documents: [],
     isLoading: false,
   };
+
+  // Most recent messages sent with each question as conversation memory
+  const MAX_HISTORY_MESSAGES = 10;
+
+  // Keep in step with MAX_UPLOAD_MB in server.py
+  const MAX_UPLOAD_MB = 50;
+
+  // Give up on an answer eventually, so the chat never stays locked
+  const CHAT_TIMEOUT_MS = 90000;
+
+  // Citation markers in answers: [[1]] or [[1, 2]]
+  const CITATION_RE = /\s*\[\[(\d+(?:\s*,\s*\d+)*)\]\]/g;
 
   // ── DOM References ──
   const $ = (sel) => document.querySelector(sel);
@@ -35,6 +48,8 @@
     hamburgerToggle: null,
     sidebar: null,
     sidebarOverlay: null,
+    pageViewer: null,
+    themeToggle: null,
   };
 
   // ── Toast Icons ──
@@ -68,6 +83,8 @@
     els.hamburgerToggle = $('#hamburgerToggle');
     els.sidebar = $('#sidebar');
     els.sidebarOverlay = $('#sidebarOverlay');
+    els.pageViewer = $('#pageViewer');
+    els.themeToggle = $('#themeToggle');
 
     // Load API key
     const savedKey = localStorage.getItem('ragflow_api_key');
@@ -75,6 +92,9 @@
       state.apiKey = savedKey;
       els.apiKeyInput.value = savedKey;
     }
+
+    renderThemeToggle();
+    loadConfig();
 
     // Load documents
     loadDocuments();
@@ -95,6 +115,15 @@
         setApiKey(els.apiKeyInput.value.trim());
       }
     });
+
+    // Theme
+    els.themeToggle.addEventListener('click', function () {
+      var theme = isDark() ? 'light' : 'dark';
+      document.documentElement.dataset.theme = theme;
+      localStorage.setItem('ragflow_theme', theme);
+      renderThemeToggle();
+    });
+    systemDark.addEventListener('change', renderThemeToggle);
 
     // Upload
     els.uploadZone.addEventListener('click', function () {
@@ -135,6 +164,10 @@
         var docName = deleteBtn.dataset.docName;
         deleteDocument(docName);
       }
+      var openBtn = e.target.closest('.doc-item-open');
+      if (openBtn) {
+        openViewer(openBtn.dataset.docName, 1, null);
+      }
     });
 
     // Sources toggle — event delegation
@@ -143,6 +176,40 @@
       if (toggle) {
         toggleSources(toggle);
       }
+      var cite = e.target.closest('.cite');
+      if (cite) {
+        var message = state.messages[cite.closest('.message-row').dataset.index];
+        openCitation(message.citations[cite.dataset.citation]);
+      }
+      var card = e.target.closest('.source-card');
+      if (card) {
+        openSource(state.messages[card.closest('.message-row').dataset.index], card.dataset.source);
+      }
+    });
+
+    // Diagrams, in chat and exam answers
+    document.addEventListener('click', function (e) {
+      var figure = e.target.closest('.figure-open');
+      if (figure) openViewer(figure.dataset.docName, Number(figure.dataset.page), null);
+    });
+
+    // Page viewer — the dialog itself is only the click target on its backdrop
+    els.pageViewer.addEventListener('click', function (e) {
+      if (e.target === els.pageViewer || e.target.closest('.viewer-close')) {
+        els.pageViewer.close();
+      }
+      if (e.target.closest('.viewer-prev')) goToPage(viewer.page - 1);
+      if (e.target.closest('.viewer-next')) goToPage(viewer.page + 1);
+    });
+
+    els.pageViewer.addEventListener('keydown', function (e) {
+      if (e.target.matches('input')) return; // arrows edit the page number there
+      if (e.key === 'ArrowLeft') goToPage(viewer.page - 1);
+      if (e.key === 'ArrowRight') goToPage(viewer.page + 1);
+    });
+
+    $('.viewer-page-input').addEventListener('change', function (e) {
+      goToPage(Math.floor(Number(e.target.value)));
     });
 
     // Mobile hamburger
@@ -162,6 +229,51 @@
     state.apiKey = key;
     localStorage.setItem('ragflow_api_key', key);
     showToast('API key saved successfully', 'success');
+  }
+
+  async function loadConfig() {
+    try {
+      var response = await fetch('/api/config');
+      var config = await response.json();
+      state.hasServerKey = config.has_server_key === true;
+      $('#privacyNote').hidden = config.private_visitors !== true;
+    } catch (err) {
+      return; // The key box stays, so the app can still be used
+    }
+    if (state.hasServerKey) {
+      state.apiKey = ''; // An old saved key must not be used in place of the server's
+      $('#apiKeySection').hidden = true;
+    }
+  }
+
+  function hasKey() {
+    if (state.apiKey || state.hasServerKey) return true;
+    showToast('Please set your API key first', 'warning');
+    return false;
+  }
+
+  // ═══════════════════════════════════════════════════════
+  //  THEME
+  // ═══════════════════════════════════════════════════════
+
+  const systemDark = matchMedia('(prefers-color-scheme: dark)');
+
+  const THEME_ICONS = {
+    sun: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+    moon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
+  };
+
+  function isDark() {
+    var chosen = document.documentElement.dataset.theme;
+    return chosen ? chosen === 'dark' : systemDark.matches;
+  }
+
+  // Shows the theme a click switches to
+  function renderThemeToggle() {
+    var label = isDark() ? 'Switch to light theme' : 'Switch to dark theme';
+    els.themeToggle.innerHTML = isDark() ? THEME_ICONS.sun : THEME_ICONS.moon;
+    els.themeToggle.title = label;
+    els.themeToggle.setAttribute('aria-label', label);
   }
 
   // ═══════════════════════════════════════════════════════
@@ -196,20 +308,22 @@
 
   async function uploadDocument(file) {
     // Validate
-    if (!file.name.toLowerCase().endsWith('.pdf')) {
-      showToast('Only PDF files are supported', 'error');
+    if (!/\.(pdf|jpe?g|png)$/i.test(file.name)) {
+      showToast('Only PDF, JPG and PNG files are supported', 'error');
       return;
     }
 
-    if (!state.apiKey) {
-      showToast('Please set your API key first', 'warning');
+    if (!hasKey()) return;
+
+    if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+      showToast('This file is too large. The limit is ' + MAX_UPLOAD_MB + ' MB.', 'error');
       return;
     }
 
     // Show progress
     els.uploadProgress.classList.add('active');
     els.progressFill.style.width = '0%';
-    els.progressText.textContent = 'Uploading...';
+    els.progressText.textContent = 'Uploading... Scans and photos take longer to read.';
 
     // Simulate progress increments
     var progress = 0;
@@ -241,6 +355,13 @@
       els.progressText.textContent = 'Uploaded! ' + data.chunks_count + ' chunks created.';
 
       showToast('"' + data.document_name + '" uploaded — ' + data.chunks_count + ' chunks', 'success');
+
+      if (data.scanned_pages > 0) {
+        showToast(data.scanned_pages + ' scanned page' + (data.scanned_pages !== 1 ? 's' : '') + ' read. Some words may be misread.', 'success');
+      }
+      if (data.unread_pages.length > 0) {
+        showToast('Could not read page ' + data.unread_pages.join(', '), 'warning');
+      }
 
       // Reload documents
       await loadDocuments();
@@ -280,6 +401,7 @@
     items.forEach(function (item) { item.remove(); });
 
     els.docCountBadge.textContent = state.documents.length;
+    if (shared.onDocumentsChange) shared.onDocumentsChange();
 
     if (state.documents.length === 0) {
       els.emptyDocs.style.display = 'flex';
@@ -292,16 +414,18 @@
       var el = document.createElement('div');
       el.className = 'doc-item';
       el.innerHTML =
-        '<div class="doc-item-icon">' +
+        '<button type="button" class="doc-item-open" data-doc-name="' + escapeAttr(doc.name) + '" title="Preview ' + escapeAttr(doc.name) + '">' +
+        '<span class="doc-item-icon">' +
           '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
             '<path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/>' +
             '<polyline points="14 2 14 8 20 8"/>' +
           '</svg>' +
-        '</div>' +
-        '<div class="doc-item-info">' +
-          '<div class="doc-item-name" title="' + escapeHTML(doc.name) + '">' + escapeHTML(doc.name) + '</div>' +
-          '<div class="doc-item-chunks">' + doc.chunks_count + ' chunk' + (doc.chunks_count !== 1 ? 's' : '') + '</div>' +
-        '</div>' +
+        '</span>' +
+        '<span class="doc-item-info">' +
+          '<span class="doc-item-name">' + escapeHTML(doc.name) + '</span>' +
+          '<span class="doc-item-chunks">' + doc.chunks_count + ' chunk' + (doc.chunks_count !== 1 ? 's' : '') + '</span>' +
+        '</span>' +
+        '</button>' +
         '<button class="doc-item-delete" data-doc-name="' + escapeAttr(doc.name) + '" title="Delete document">' +
           '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
             '<polyline points="3 6 5 6 21 6"/>' +
@@ -339,10 +463,13 @@
   async function sendMessage(query) {
     if (!query || state.isLoading) return;
 
-    if (!state.apiKey) {
-      showToast('Please set your API key first', 'warning');
-      return;
-    }
+    if (!hasKey()) return;
+
+    // Prior turns only — the new question is sent separately as `query`
+    var history = state.messages
+      .filter(function (m) { return !m.isError; })
+      .slice(-MAX_HISTORY_MESSAGES)
+      .map(function (m) { return { role: m.role, content: m.content.replace(CITATION_RE, '') }; });
 
     // Hide welcome screen
     els.welcomeScreen.classList.add('hidden');
@@ -364,8 +491,13 @@
     try {
       var response = await fetch('/api/chat', {
         method: 'POST',
+        signal: AbortSignal.timeout(CHAT_TIMEOUT_MS),
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: query, api_key: state.apiKey }),
+        body: JSON.stringify({
+          query: query,
+          api_key: state.apiKey,
+          conversation_history: history,
+        }),
       });
 
       var data = await response.json();
@@ -382,11 +514,18 @@
         role: 'assistant',
         content: data.answer,
         sources: data.sources || [],
+        citations: data.citations || [],
+        figures: data.figures || [],
       };
       state.messages.push(assistantMsg);
-      appendMessageToDOM(assistantMsg);
+      var row = appendMessageToDOM(assistantMsg);
+      // "I don't have enough information" is not an answer, so it gets no rating
+      if (data.answered) checkConfidence(query, assistantMsg, row);
     } catch (err) {
       typingEl.remove();
+      if (err.name === 'TimeoutError') {
+        err = new Error('No answer after 90 seconds. Please try again.');
+      }
       showToast(err.message || 'Failed to get response', 'error');
 
       // Add error as assistant message
@@ -394,6 +533,7 @@
         role: 'assistant',
         content: '\u26a0\ufe0f Error: ' + (err.message || 'Something went wrong. Please try again.'),
         sources: [],
+        isError: true,
       };
       state.messages.push(errorMsg);
       appendMessageToDOM(errorMsg);
@@ -406,9 +546,10 @@
   function appendMessageToDOM(message) {
     var row = document.createElement('div');
     row.className = 'message-row ' + message.role;
+    row.dataset.index = state.messages.indexOf(message);
 
     var content = message.role === 'assistant'
-      ? renderMarkdown(message.content)
+      ? renderCitations(renderMarkdown(message.content), message.citations || [])
       : escapeHTML(message.content);
 
     var sourcesHTML = '';
@@ -418,29 +559,265 @@
 
     row.innerHTML =
       '<div class="message-content-wrap">' +
-        '<div class="message-bubble">' + content + '</div>' +
+        '<div class="message-bubble">' + content + buildFiguresHTML(message.figures) + '</div>' +
+        (message.role === 'assistant' ? '<div class="confidence" role="status"></div>' : '') +
         sourcesHTML +
       '</div>';
 
     els.chatContainer.appendChild(row);
     scrollToBottom();
+    return row;
+  }
+
+  // ═══════════════════════════════════════════════════════
+  //  CITATIONS
+  // ═══════════════════════════════════════════════════════
+
+  function renderCitations(html, citations) {
+    return html.replace(CITATION_RE, function (_, ids) {
+      return ids.split(',').map(function (id) {
+        id = Number(id);
+        var index = citations.findIndex(function (c) { return c.id === id; });
+        if (index === -1) {
+          return '<span class="cite-missing" title="No source was given for this claim">no source</span>';
+        }
+        var c = citations[index];
+        var where = ' on page ' + c.page + ' of ' + c.doc_name;
+        var kind = {
+          exact: { css: '', sign: '', label: 'Quote found' + where },
+          unplaced: { css: '', sign: '', label: 'Quote read from the scan' + where },
+          close: { css: '', sign: ' ≈', label: 'Closest passage' + where },
+        }[c.match] || { css: ' unverified', sign: ' ?', label: 'Quote not found' + where };
+        return '<button type="button" class="cite' + kind.css + '"' +
+          ' data-citation="' + index + '" title="' + escapeAttr(kind.label) + '"' +
+          ' aria-label="' + escapeAttr('Citation ' + id + '. ' + kind.label) + '">' +
+          id + kind.sign + '</button>';
+      }).join('');
+    });
+  }
+
+  // Diagrams from the PDFs. One split by a page break has several parts, shown joined.
+  function buildFiguresHTML(figures) {
+    return (figures || []).map(function (figure) {
+      var page = figure.parts[0].page;
+      var last = figure.parts[figure.parts.length - 1].page;
+      var images = figure.parts.map(function (part) {
+        return '<img alt="' + escapeAttr(figure.caption || 'Diagram') + '" src="/api/documents/' +
+          encodeURIComponent(figure.doc_name) + '/pages/' + part.page + '/figure?box=' + part.box.join(',') + '">';
+      }).join('');
+      return '<figure class="answer-figure">' +
+        '<button type="button" class="figure-open" title="Open this page" data-doc-name="' +
+          escapeAttr(figure.doc_name) + '" data-page="' + page + '">' + images + '</button>' +
+        '<figcaption>' + (figure.caption ? escapeHTML(figure.caption) + ' · ' : '') + escapeHTML(figure.doc_name) +
+          (last > page ? ', pages ' + page + '–' + last : ', page ' + page) + '</figcaption></figure>';
+    }).join('');
+  }
+
+  // ═══════════════════════════════════════════════════════
+  //  PAGE VIEWER
+  // ═══════════════════════════════════════════════════════
+
+  // `citation` is null when browsing a document; `pageCount` is 0 until known
+  var viewer = { docName: '', page: 1, pageCount: 0, citation: null, request: 0 };
+
+  function viewerPart(selector) {
+    return els.pageViewer.querySelector(selector);
+  }
+
+  function openCitation(citation) {
+    openViewer(citation.doc_name, citation.page, citation);
+  }
+
+  // Shows what was cited from the page, if anything was
+  function openSource(message, index) {
+    var source = message.sources[index];
+    var cited = message.citations.filter(function (c) {
+      return c.doc_name === source.doc_name && c.page === source.page;
+    });
+    var best = cited.find(function (c) { return c.match; }) || cited[0] || null;
+    openViewer(source.doc_name, source.page, best);
+  }
+
+  function openViewer(docName, page, citation) {
+    viewer.docName = docName;
+    viewer.pageCount = 0;
+    viewer.citation = citation;
+    viewerPart('.viewer-title').textContent = docName;
+    viewerPart('.viewer-quote').textContent = citation ? '“' + citation.quote + '”' : '';
+    viewerPart('.viewer-page img').removeAttribute('src');
+    if (!els.pageViewer.open) els.pageViewer.showModal();
+    showPage(page);
+  }
+
+  // Ignores pages outside the document, and any page before its length is known
+  function goToPage(page) {
+    if (page >= 1 && page <= viewer.pageCount && page !== viewer.page) {
+      showPage(page);
+    } else {
+      updateViewerNav();
+    }
+  }
+
+  function updateViewerNav() {
+    var input = viewerPart('.viewer-page-input');
+    input.value = viewer.page;
+    input.max = viewer.pageCount;
+    input.disabled = viewer.pageCount < 2;
+    viewerPart('.viewer-page-count').textContent = viewer.pageCount || '…';
+    viewerPart('.viewer-prev').disabled = !viewer.pageCount || viewer.page <= 1;
+    viewerPart('.viewer-next').disabled = viewer.page >= viewer.pageCount;
+  }
+
+  function setViewerStatus(text, kind) {
+    viewerPart('.viewer-status').textContent = text;
+    viewerPart('.viewer-status').className = 'viewer-status ' + (kind || '');
+  }
+
+  async function showPage(page) {
+    var request = ++viewer.request;
+    var citation = viewer.citation;
+    var onCitedPage = citation !== null && citation.page === page;
+    var pageEl = viewerPart('.viewer-page');
+    var img = viewerPart('.viewer-page img');
+
+    viewer.page = page;
+    updateViewerNav();
+    pageEl.querySelectorAll('.viewer-highlight').forEach(function (el) { el.remove(); });
+    pageEl.classList.add('loading');
+    setViewerStatus('Opening page…');
+
+    try {
+      var response = await fetch(
+        '/api/documents/' + encodeURIComponent(viewer.docName) + '/pages/' + page,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(onCitedPage ? { quote: citation.quote } : {}),
+        }
+      );
+      var data = await response.json();
+      if (request !== viewer.request) return; // another page was opened since
+      if (!response.ok) throw new Error(data.message || 'Could not open the page');
+
+      viewer.pageCount = data.page_count;
+      updateViewerNav();
+      img.src = data.image;
+      img.alt = 'Page ' + page + ' of ' + viewer.docName;
+      await img.decode();
+      if (request !== viewer.request) return;
+      pageEl.classList.remove('loading');
+
+      data.highlights.forEach(function (box) {
+        var mark = document.createElement('div');
+        mark.className = 'viewer-highlight';
+        ['left', 'top', 'width', 'height'].forEach(function (side, i) {
+          mark.style[side] = box[i] * 100 + '%';
+        });
+        pageEl.appendChild(mark);
+      });
+
+      viewerPart('.viewer-scroll').scrollTop = 0;
+      if (data.highlights.length > 0) {
+        if (data.match === 'exact') {
+          setViewerStatus('Quote found and highlighted', 'found');
+        } else {
+          setViewerStatus('Closest passage highlighted. The wording differs, often because of an equation.');
+        }
+        viewerPart('.viewer-highlight').scrollIntoView({ block: 'center' });
+      } else if (data.match === 'unplaced') {
+        setViewerStatus('Gemini read this quote from the image, so it cannot be highlighted. Compare it with the page.');
+      } else if (onCitedPage) {
+        setViewerStatus('This exact quote is not on the page. Check the claim yourself.', 'missing');
+      } else {
+        setViewerStatus([
+          citation ? 'The citation points to page ' + citation.page + '.' : '',
+          data.scanned ? 'Scanned page: its text may contain mistakes.' : '',
+        ].join(' ').trim());
+      }
+    } catch (err) {
+      if (request !== viewer.request) return;
+      // Never leave the previous page showing under the new page number
+      img.removeAttribute('src');
+      pageEl.classList.remove('loading');
+      setViewerStatus(err.message || 'Could not open the page', 'missing');
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════
+  //  CONFIDENCE
+  // ═══════════════════════════════════════════════════════
+
+  const CONFIDENCE_LABELS = { high: 'High', medium: 'Medium', low: 'Low' };
+
+  const CLAIM_PROBLEMS = {
+    partly: 'Only partly backed',
+    unsupported: 'Not backed by the pages used',
+    contradicted: 'The document says otherwise',
+    unchecked: 'Could not be checked',
+  };
+
+  // Runs after the answer is on screen, so a slow or failed check never delays it
+  async function checkConfidence(query, message, row) {
+    var el = row.querySelector('.confidence');
+    el.textContent = 'Checking confidence…';
+    try {
+      var response = await fetch('/api/confidence', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: query,
+          answer: message.content,
+          // Cited pages first: the server stops reading at a page limit
+          pages: message.citations.concat(message.sources).map(function (p) {
+            return { doc_name: p.doc_name, page: p.page };
+          }),
+          api_key: state.apiKey,
+        }),
+      });
+      var data = await response.json();
+      if (!response.ok) throw new Error(data.message);
+      el.innerHTML = data.confidence ? buildConfidenceHTML(data.confidence, message.citations) : '';
+    } catch (err) {
+      el.textContent = 'Confidence could not be checked';
+    }
+  }
+
+  function buildConfidenceHTML(confidence, citations) {
+    var weak = confidence.claims.filter(function (c) { return c.status !== 'supported'; });
+    var badge =
+      '<span class="confidence-badge ' + confidence.level + '">' +
+        CONFIDENCE_LABELS[confidence.level] + ' confidence</span> ' +
+      confidence.supported + ' of ' + confidence.total +
+      (confidence.total === 1 ? ' statement' : ' statements') + ' backed by your documents';
+    if (weak.length === 0) return badge;
+
+    var items = weak.map(function (c) {
+      // Skip markers that have no citation entry behind them
+      var known = c.citation_ids.filter(function (id) {
+        return citations.some(function (cite) { return cite.id === id; });
+      });
+      var links = known.length ? renderCitations('[[' + known.join(',') + ']]', citations) : '';
+      return '<li>' + escapeHTML(c.text) + links +
+        '<span class="confidence-problem">' + CLAIM_PROBLEMS[c.status] +
+        (c.reason ? ': ' + escapeHTML(c.reason) : '') + '</span></li>';
+    }).join('');
+    return '<details><summary>' + badge + '</summary><ul>' + items + '</ul></details>';
   }
 
   function buildSourcesHTML(sources) {
     var cards = sources
-      .map(function (s) {
+      .map(function (s, index) {
         var truncated = truncateText(s.text, 150);
         var pageLabel = s.page != null ? '<span class="source-page-badge">Page ' + s.page + '</span>' : '';
-        var scoreLabel = s.score != null ? '<span class="source-score">' + (s.score * 100).toFixed(0) + '% match</span>' : '';
         return (
-          '<div class="source-card">' +
-            '<div class="source-card-text">' + escapeHTML(truncated) + '</div>' +
-            '<div class="source-card-meta">' +
+          '<button type="button" class="source-card" data-source="' + index + '">' +
+            '<span class="source-card-text">' + escapeHTML(truncated) + '</span>' +
+            '<span class="source-card-meta">' +
               pageLabel +
+              (s.scanned ? '<span class="source-scan-badge">Scan</span>' : '') +
               '<span class="source-doc-name" title="' + escapeAttr(s.doc_name || '') + '">' + escapeHTML(s.doc_name || 'Unknown') + '</span>' +
-              scoreLabel +
-            '</div>' +
-          '</div>'
+            '</span>' +
+          '</button>'
         );
       })
       .join('');
@@ -617,6 +994,27 @@
 
     return html;
   }
+
+  // ═══════════════════════════════════════════════════════
+  //  SHARED WITH exam.js
+  // ═══════════════════════════════════════════════════════
+
+  var shared = {
+    state: state,
+    CITATION_RE: CITATION_RE,
+    CONFIDENCE_LABELS: CONFIDENCE_LABELS,
+    hasKey: hasKey,
+    showToast: showToast,
+    escapeHTML: escapeHTML,
+    escapeAttr: escapeAttr,
+    renderMarkdown: renderMarkdown,
+    renderCitations: renderCitations,
+    buildFiguresHTML: buildFiguresHTML,
+    buildConfidenceHTML: buildConfidenceHTML,
+    openCitation: openCitation,
+    onDocumentsChange: null, // set by exam.js
+  };
+  globalThis.RAGFlow = shared;
 
   // ═══════════════════════════════════════════════════════
   //  BOOT
