@@ -2,9 +2,9 @@
 
 **RAG-Powered Document Intelligence** — Upload PDFs, ask questions, get answers with source citations.
 
-**[Try the live demo](https://ragflow-vpom.onrender.com/)** — no sign-up or API key needed. A sample document is
-ready, so you can ask "What are the parts of an artificial neuron?" straight away. The demo sleeps when
-nobody is using it, so the first visit can take about a minute.
+**[Try the live demo](https://ragflow-vpom.onrender.com/)** — no sign-up or API key needed. Sample notes
+and a question bank are ready, so you can ask "What are the parts of an artificial neuron?" or try Exam mode
+straight away. The demo sleeps when nobody is using it, so the first visit can take about a minute.
 
 ![An answer in the dark theme, with numbered citations, a diagram from the PDF and a High confidence rating](docs/screenshots/chat-dark.jpg)
 
@@ -27,7 +27,7 @@ RAGFlow is a fully featured Retrieval-Augmented Generation chatbot that lets you
 - **📚 Multi-Document Support** — Upload and query across multiple documents
 - **💬 Conversation Memory** — Multi-turn conversations with context awareness
 - **🎨 Modern Chat UI** — Glassmorphism design with a purple dark theme and a sunset orange light theme
-- **🔒 Private Visitors** — On a public site, each visitor has their own documents and a sample to try
+- **🔒 Private Visitors** — On a public site, each visitor has their own documents, plus sample notes and a question bank to try
 - **🚀 Deploy-Ready** — Docker + Gunicorn configuration included
 
 ## Screenshots
@@ -104,7 +104,7 @@ ragflow/
 │   ├── styles.css         # Dark and light glassmorphism themes
 │   ├── exam.js            # Exam mode
 │   └── app.js             # Client-side logic
-├── sample/                # Document every visitor starts with
+├── sample/                # Documents every visitor starts with
 ├── .env.example           # Template for the server's API key
 ├── Dockerfile             # Production deployment
 └── requirements.txt       # Python dependencies
@@ -165,11 +165,11 @@ Before sharing a public link, know that:
 
 - Everyone who opens it uses your key's quota. Use a key from a Google project without billing, so
   the worst case is reaching the free limit.
-- Each visitor sees only their own uploads, plus a sample document. They are recognised by a
+- Each visitor sees only their own uploads, plus the samples. They are recognised by a
   cookie, and their documents are deleted after about 7 days without a visit. You, as the owner of
   the server, can still open its files.
-- The sample needs `GEMINI_API_KEY` on the server. Replace the PDF in `sample/` to use your own
-  (and update `SAMPLE_PDF` in `server.py` if its name changes).
+- The samples need `GEMINI_API_KEY` on the server. Every PDF in `sample/` is one, so replace them
+  to use your own.
 - Documents are kept in `uploads/` and `chroma_data/`. Without a persistent disk, they are lost
   whenever the host restarts the app.
 
