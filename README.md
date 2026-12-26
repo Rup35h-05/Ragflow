@@ -121,6 +121,7 @@ ragflow/
 │   ├── gemini.py          # Gemini client with time limits
 │   ├── embeddings.py      # Gemini embedding wrapper with retry logic
 │   ├── workspaces.py      # Separate documents for each visitor
+│   ├── small_talk.py      # Instant replies to greetings and thanks
 │   ├── store.py           # ChromaDB vector store manager
 │   └── brain.py           # RAG orchestrator (retrieval + generation)
 ├── static/                # Frontend SPA

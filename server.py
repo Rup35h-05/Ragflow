@@ -23,6 +23,7 @@ from ragflow.citations import match_quote, render_page
 from ragflow.confidence import rate_answer, split_statements
 from ragflow.figures import crop_page, locate_figure
 from ragflow.gemini import explain_error
+from ragflow.small_talk import reply_to_small_talk
 from ragflow.workspaces import KEEP_DAYS, Workspace, Workspaces
 
 # ---------------------------------------------------------------------------
@@ -300,13 +301,20 @@ def chat():
         if not query:
             return jsonify({"answer": "", "sources": [], "message": "Empty query."}), 400
 
+        space = _workspace()
+        small_talk = reply_to_small_talk(query, [d["name"] for d in space.store.list_documents()])
+        if small_talk:
+            # Not an answer from the documents, so the page shows no confidence rating.
+            return jsonify({
+                "answered": False, "answer": small_talk, "citations": [], "figures": [], "sources": [],
+            })
+
         try:
             api_key = _get_api_key(data)
         except ValueError as exc:
             return jsonify({"answer": "", "sources": [], "message": str(exc)}), 400
 
         conversation_history = data.get("conversation_history")
-        space = _workspace()
         result = space.brain.ask(query, api_key, conversation_history=conversation_history)
 
         for citation in result["citations"]:
