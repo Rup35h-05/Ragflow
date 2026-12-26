@@ -18,6 +18,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
@@ -36,6 +37,9 @@ _OCR_DPI = 300
 _MAX_OCR_PX = 3500
 _OCR_TIMEOUT_S = 60
 _WORKERS = 4
+# Each Tesseract process needs 150 MB or more, so small hosts must run fewer at once.
+# This counts for all uploads together.
+_OCR_SLOTS = threading.BoundedSemaphore(max(1, int(os.getenv("OCR_WORKERS") or _WORKERS)))
 # Handwriting and blurred pages come out of OCR as mostly low-confidence words.
 _MIN_WORD_CONFIDENCE = 60
 _MIN_GOOD_SHARE = 0.6
@@ -106,23 +110,30 @@ def _is_scanned(page) -> bool:
     return bool(page.get_images()) or (letters == 0 and bool(page.get_drawings()))
 
 
-def _page_image(pdf_path: str, page_num: int, dpi: int, max_px: int, kind: str) -> tuple[bytes, int]:
+def _page_image(
+    pdf_path: str, page_num: int, dpi: int, max_px: int, kind: str, gray: bool = False
+) -> tuple[bytes, int]:
     """Render a page. Returns the image and the resolution actually used."""
     with PDF_LOCK, fitz.open(pdf_path) as doc:
         page = doc[page_num - 1]
         zoom = min(dpi / 72, max_px / max(page.rect.width, page.rect.height))
-        return page.get_pixmap(matrix=fitz.Matrix(zoom, zoom)).tobytes(kind), max(70, round(zoom * 72))
+        colors = fitz.csGRAY if gray else fitz.csRGB
+        pixmap = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), colorspace=colors)
+        image = pixmap.tobytes(kind)
+        fitz.TOOLS.store_shrink(100)  # Decoded scans are large, and each is needed only once.
+        return image, max(70, round(zoom * 72))
 
 
 def _ocr_page(pdf_path: str, page_num: int) -> bytes | None:
     """Return a PDF holding only the page's invisible text, or None if unreadable."""
     if not shutil.which("tesseract"):
         return None
-    image, dpi = _page_image(pdf_path, page_num, _OCR_DPI, _MAX_OCR_PX, "png")
-    with tempfile.TemporaryDirectory() as tmp:
+    with _OCR_SLOTS, tempfile.TemporaryDirectory() as tmp:
+        image, dpi = _page_image(pdf_path, page_num, _OCR_DPI, _MAX_OCR_PX, "png", gray=True)
         base = os.path.join(tmp, "page")
         with open(base + ".png", "wb") as f:
             f.write(image)
+        del image  # Not needed while Tesseract runs.
         try:
             subprocess.run(
                 # psm 1 also detects pages that are sideways or upside down.
