@@ -113,6 +113,11 @@ Reply with the transcription only, or nothing at all if the page is blank.
 
 _MODEL = "gemini-3.1-flash-lite"
 
+# Gemini sometimes stalls on a request and answers the same one at once when asked
+# again, so the first try is given up early. Large requests can take 15 seconds.
+# The retry gets the full TIMEOUT_MS, in case the answer really is slow.
+_FIRST_TIMEOUT_MS = 20_000
+
 # Most diagrams shown with one answer.
 MAX_FIGURES = 4
 
@@ -609,12 +614,12 @@ class RAGFlowBrain:
                 response = client.models.generate_content(
                     model=_MODEL,
                     contents=contents,
-                    config=config,
+                    config={**config, "http_options": {"timeout": _FIRST_TIMEOUT_MS}} if attempt == 1 else config,
                 )
                 return response.text or ""
             except Exception as exc:
                 if is_timeout(exc):
-                    # One retry only: each attempt can already take TIMEOUT_MS.
+                    # One retry only: it can already take TIMEOUT_MS.
                     if attempt >= 2:
                         raise RuntimeError("Gemini took too long to respond. Please try again.") from exc
                     logger.warning("Gemini timed out, trying once more")
