@@ -40,6 +40,30 @@ RAGFlow is a fully featured Retrieval-Augmented Generation chatbot that lets you
 
 ![Exam mode with three questions answered, and question 3 listed as not in the notes](docs/screenshots/exam-light.jpg)
 
+## Accuracy
+
+RAGFlow handled **47 of 50 test questions correctly (94%)** in December 2026, using `gemini-3.1-flash-lite`.
+
+| Measure | Result |
+|---|---|
+| Correct, when the documents held the answer | 38 of 39 |
+| Handled properly, when they did not | 9 of 11 |
+| Cited the right page | 38 of 38 answers |
+| Quotes located on the cited page | 69 of 84 |
+| "High confidence" answers that were correct | 39 of 40 |
+
+**How it was measured:** the questions, correct answers and page numbers were fixed before the run. They cover
+facts, equations, worked examples and reasons from a 26-page set of course notes and the sample notes, with three
+question banks loaded alongside. Eleven questions had no answer in the documents, including near misses and a
+false premise. Each question was asked once. Claude, the AI assistant used to build the project, wrote the questions
+and graded the answers against the key.
+
+**What failed:** one question timed out, one answer added details the documents don't give (rated Low confidence),
+and one repeated an exam question instead of saying it had no answer (rated High confidence).
+
+**Limits:** this is a small, single run on one subject, without independent grading. The 95%
+confidence interval is about 84% to 98%, and results on other documents may differ.
+
 ---
 
 ## Quick Start
