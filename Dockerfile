@@ -19,6 +19,9 @@ COPY . .
 # Create necessary directories
 RUN mkdir -p uploads chroma_data
 
+# Read one scanned page at a time, to fit hosts with 512 MB. With 2 GB, use 4.
+ENV OCR_WORKERS=1 OMP_THREAD_LIMIT=1
+
 # Hosts that choose the port themselves set PORT
 EXPOSE 5001
 
