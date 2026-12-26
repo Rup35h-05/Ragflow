@@ -247,27 +247,50 @@ _CHECK_CONFIG = {
 }
 
 
+# Several markers run together, such as [[3], [4]] instead of [[3, 4]].
+_JOINED_MARKERS_RE = re.compile(r"\[\[\d+\](?:\s*,?\s*\[\d+\])+\]")
+
+
 def _number_citations(answer: str, citations: list[dict]) -> str:
     """Give every citation its own number, changing the ids in *citations*.
 
-    The model sometimes numbers markers by excerpt, with or without giving the
-    citations those same numbers. Every marker would then open the same quote.
+    The model sometimes numbers some or all markers by excerpt, with or without
+    giving the citations those same numbers. Markers would then open the same
+    quote, or none.
 
     Returns:
         The answer with its markers changed to match.
     """
-    markers = Counter(int(i) for ids in _MARKER_RE.findall(answer) for i in ids.split(","))
+    answer = _JOINED_MARKERS_RE.sub(
+        lambda match: f"[[{', '.join(re.findall(r'[0-9]+', match[0]))}]]", answer
+    )
+    order = [int(i) for ids in _MARKER_RE.findall(answer) for i in ids.split(",")]
+    markers = set(order)
     ids = {c["id"] for c in citations}
+    excerpts = {c["excerpt"] for c in citations}
+    if len(order) == len(citations) and not markers & ids and not markers <= excerpts:
+        # The numbers mean nothing, but there is one quote for each, in order.
+        for number, citation in enumerate(citations, 1):
+            citation["id"] = number
+        numbered = iter(range(1, len(citations) + 1))
+        return _MARKER_RE.sub(
+            lambda match: f"[[{', '.join(str(next(numbered)) for _ in match[1].split(','))}]]", answer
+        )
     key = "id"
     if len(ids) == len(citations):
-        # Quotes left unused, while the markers name exactly the quoted excerpts.
-        if ids <= set(markers) or set(markers) != {c["excerpt"] for c in citations}:
+        # Quotes left unused, while the markers name every quoted excerpt or no quote.
+        if ids - markers and (excerpts <= markers or not ids & markers):
+            key = "excerpt"
+        elif markers <= ids:
             return answer
-        key = "excerpt"
     numbers: dict[int, list[int]] = {}
+    by_excerpt: dict[int, list[int]] = {}
     for number, citation in enumerate(citations, 1):
         numbers.setdefault(citation[key], []).append(number)
+        by_excerpt.setdefault(citation["excerpt"], []).append(number)
         citation["id"] = number
+    # A marker that names no quote may still name the excerpt of one.
+    numbers = by_excerpt | numbers
     # The text each marker follows, so quotes can be shared out by what they say.
     claims: dict[int, list[set[str]]] = {}
     start, previous = 0, set()
@@ -286,12 +309,13 @@ def _number_citations(answer: str, citations: list[dict]) -> str:
 
     def renumber(match: re.Match) -> str:
         new: list[int] = []
-        for old in (int(i) for i in match[1].split(",")):
+        olds = [int(i) for i in match[1].split(",")]
+        for old in olds:
             if old in shares:
                 new.extend(shares[old][used[old]])
                 used[old] += 1
-            else:  # Never given, so keep it pointing at nothing.
-                new.append(len(citations) + old)
+        if not new:  # No quote was given, so keep it pointing at nothing.
+            new.append(len(citations) + olds[0])
         return f"[[{', '.join(map(str, dict.fromkeys(new)))}]]"
 
     return _MARKER_RE.sub(renumber, answer)
