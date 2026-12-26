@@ -51,12 +51,14 @@ def chunk_document(
     2. Sentence boundaries (punctuation followed by whitespace).
     3. Hard character-count split as a final fallback.
 
+    Chunks never span pages, so ``page_num`` is always the exact source page.
+
     Args:
         pages: Output of :func:`pdf_reader.extract_pages`.
         doc_name: Human-readable document name used for metadata.
         chunk_size: Target maximum characters per chunk.
         overlap: Number of characters to repeat between consecutive chunks
-                 for context continuity.
+                 on the same page for context continuity.
 
     Returns:
         An ordered list of :class:`Chunk` objects.
@@ -101,9 +103,9 @@ def chunk_document(
 
     for frag_text, frag_page in fragments:
         candidate = f"{current_text} {frag_text}".strip() if current_text else frag_text
-        if len(candidate) <= chunk_size:
+        same_page = frag_page == current_page
+        if same_page and len(candidate) <= chunk_size:
             current_text = candidate
-            current_page = frag_page  # track latest page
         else:
             # Emit the current chunk.
             if current_text:
@@ -116,7 +118,8 @@ def chunk_document(
                 chunk_id += 1
 
             # Start next chunk with overlap from the tail of the previous one.
-            if overlap and current_text:
+            # Overlap stays within a page so text is never cited to the wrong one.
+            if overlap and current_text and same_page:
                 overlap_text = current_text[-overlap:]
                 current_text = f"{overlap_text} {frag_text}".strip()
             else:

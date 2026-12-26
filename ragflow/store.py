@@ -20,26 +20,53 @@ _COLLECTION_NAME = "ragflow_docs"
 class VectorStore:
     """Persistent vector store wrapping ChromaDB.
 
-    All document chunks are stored in a single collection with metadata
+    All document chunks of one store are in a single collection with metadata
     tracking the source document name, page number, and chunk ID.
     """
 
-    def __init__(self) -> None:
-        """Initialise the ChromaDB persistent client and get/create the collection."""
-        os.makedirs(_CHROMA_DIR, exist_ok=True)
-        self._client = chromadb.PersistentClient(path=_CHROMA_DIR)
-        self._collection = self._client.get_or_create_collection(
-            name=_COLLECTION_NAME,
+    def __init__(self, name: str = _COLLECTION_NAME, client=None) -> None:
+        """Get or create the collection, opening the database if no client is given."""
+        if client is None:
+            os.makedirs(_CHROMA_DIR, exist_ok=True)
+            client = chromadb.PersistentClient(path=_CHROMA_DIR)
+            logger.info("VectorStore initialised (dir=%s, collection=%s)", _CHROMA_DIR, name)
+        self._client = client
+        self._collection = client.get_or_create_collection(
+            name=name,
             metadata={"hnsw:space": "cosine"},
         )
-        logger.info("VectorStore initialised (dir=%s, collection=%s)", _CHROMA_DIR, _COLLECTION_NAME)
 
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
 
+    def sibling(self, name: str) -> VectorStore:
+        """Return a separate store with its own documents, in the same database."""
+        return VectorStore(name, self._client)
+
+    def drop_sibling(self, name: str) -> None:
+        """Delete a separate store and everything in it."""
+        if name in [c.name for c in self._client.list_collections()]:
+            self._client.delete_collection(name)
+
+    def is_empty(self) -> bool:
+        """Whether nothing is stored."""
+        return self._collection.count() == 0
+
+    def copy_from(self, other: VectorStore) -> None:
+        """Add everything in another store, without embedding it again."""
+        self._collection.upsert(
+            **{
+                key: value
+                for key, value in other._collection.get(
+                    include=["embeddings", "documents", "metadatas"]
+                ).items()
+                if key in ("ids", "embeddings", "documents", "metadatas")
+            }
+        )
+
     def add_document(self, doc_name: str, chunks: list[Chunk], api_key: str) -> None:
-        """Embed and store document chunks.
+        """Embed and store document chunks, replacing any previous version.
 
         Args:
             doc_name: Logical document name (used for filtering & IDs).
@@ -64,21 +91,31 @@ class VectorStore:
             for c in chunks
         ]
 
-        self._collection.add(
+        existing_ids = self._collection.get(where={"doc_name": doc_name}, include=[])["ids"]
+
+        self._collection.upsert(
             ids=ids,
             embeddings=embeddings,
             documents=texts,
             metadatas=metadatas,
         )
+
+        # Drop leftovers when the previous version had more chunks.
+        stale_ids = list(set(existing_ids) - set(ids))
+        if stale_ids:
+            self._collection.delete(ids=stale_ids)
         logger.info("Stored %d chunks for document '%s'", len(chunks), doc_name)
 
-    def search(self, query: str, api_key: str, top_k: int = 5) -> list[dict]:
+    def search(
+        self, query: str, api_key: str, top_k: int = 5, doc_names: list[str] | None = None
+    ) -> list[dict]:
         """Retrieve the most relevant chunks for a query.
 
         Args:
             query: User query string.
             api_key: Google AI API key.
             top_k: Maximum number of results to return.
+            doc_names: Only search these documents. Searches all when empty.
 
         Returns:
             A list of dicts with keys: text, page, score, doc_name.
@@ -92,6 +129,7 @@ class VectorStore:
         results = self._collection.query(
             query_embeddings=[query_embedding],
             n_results=min(top_k, self._collection.count()),
+            where={"doc_name": {"$in": doc_names}} if doc_names else None,
             include=["documents", "metadatas", "distances"],
         )
 
@@ -111,6 +149,13 @@ class VectorStore:
             })
 
         return hits
+
+    def get_pages(self, doc_names: list[str]) -> list[tuple[str, int]]:
+        """Return ``(document, page)`` for every page with text, in reading order."""
+        metadatas = self._collection.get(
+            where={"doc_name": {"$in": doc_names}}, include=["metadatas"]
+        )["metadatas"]
+        return sorted({(m["doc_name"], m["page_num"]) for m in metadatas})
 
     def delete_document(self, doc_name: str) -> None:
         """Remove all chunks belonging to a document.
