@@ -83,6 +83,11 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Inter draws an "x" beside a number as a multiplication sign, which garbles formulas */
+body, button, input, textarea {
+  font-feature-settings: "calt" 0;
+}
+
 /* ── Custom Scrollbar ── */
 ::-webkit-scrollbar {
   width: 6px;
@@ -1025,6 +1030,17 @@ body {
 
 .message-bubble p:last-child {
   margin-bottom: 0;
+}
+
+.message-bubble :is(ul, ol),
+.exam-answer :is(ul, ol) {
+  margin: 6px 0;
+  padding-left: 22px;
+}
+
+.message-bubble li,
+.exam-answer li {
+  margin: 4px 0;
 }
 
 .message-bubble strong {
