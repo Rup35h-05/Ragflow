@@ -10,7 +10,9 @@ build/
 # Environment
 .env
 .claude/
+.github/
 docs/
+tests/
 venv/
 .venv/
 env/

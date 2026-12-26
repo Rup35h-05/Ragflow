@@ -131,7 +131,9 @@ ragflow/
 ├── sample/                # Documents every visitor starts with
 ├── .env.example           # Template for the server's API key
 ├── Dockerfile             # Production deployment
-└── requirements.txt       # Python dependencies
+├── requirements.txt       # Python dependencies
+├── requirements-dev.txt   # The same, plus what the tests need
+└── tests/                 # Server tests (pytest) and page tests (Node)
 ```
 
 ### How RAG Works in RAGFlow
@@ -196,6 +198,24 @@ Before sharing a public link, know that:
   to use your own.
 - Documents are kept in `uploads/` and `chroma_data/`. Without a persistent disk, they are lost
   whenever the host restarts the app.
+
+---
+
+## Tests
+
+[![Tests](https://github.com/Rup35h-05/Ragflow/actions/workflows/tests.yml/badge.svg)](https://github.com/Rup35h-05/Ragflow/actions/workflows/tests.yml)
+
+GitHub runs these on every push. They use a fake Gemini, so they need no API key, and a
+temporary copy of the app, so they never touch your documents.
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+node --test tests/js/*.test.js
+```
+
+The scan tests need Tesseract and are skipped without it. The tests check the app around
+Gemini; [Accuracy](#accuracy) covers how good Gemini's answers are.
 
 ---
 
