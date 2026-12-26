@@ -107,5 +107,5 @@ class Browser:
     def documents(self) -> list[str]:
         return [d["name"] for d in self.get("/api/documents").json["documents"]]
 
-    def ask(self, query: str = "hi", **body) -> str:
+    def ask(self, query: str = "What do my notes say?", **body) -> str:
         return self.post("/api/chat", query=query, **body).json["answer"]
