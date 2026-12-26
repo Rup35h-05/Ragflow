@@ -2,6 +2,12 @@
 
 **RAG-Powered Document Intelligence** — Upload PDFs, ask questions, get answers with source citations.
 
+**[Try the live demo](https://ragflow-vpom.onrender.com/)** — no sign-up or API key needed. A sample document is
+ready, so you can ask "What are the parts of an artificial neuron?" straight away. The demo sleeps when
+nobody is using it, so the first visit can take about a minute.
+
+![An answer in the dark theme, with numbered citations, a diagram from the PDF and a High confidence rating](docs/screenshots/chat-dark.jpg)
+
 RAGFlow is a fully featured Retrieval-Augmented Generation chatbot that lets you have intelligent conversations with your documents. Built with Google's Gemini API for state-of-the-art language understanding and ChromaDB for efficient local vector search.
 
 ---
@@ -24,6 +30,16 @@ RAGFlow is a fully featured Retrieval-Augmented Generation chatbot that lets you
 - **🔒 Private Visitors** — On a public site, each visitor has their own documents and a sample to try
 - **🚀 Deploy-Ready** — Docker + Gunicorn configuration included
 
+## Screenshots
+
+**Clicking a citation** opens the page of the PDF with the quoted sentence highlighted.
+
+![The PDF page viewer with the quoted sentence highlighted in yellow](docs/screenshots/citation-light.jpg)
+
+**Exam mode** answers a question bank from your notes and lists what the notes don't cover.
+
+![Exam mode with three questions answered, and question 3 listed as not in the notes](docs/screenshots/exam-light.jpg)
+
 ---
 
 ## Quick Start
@@ -31,8 +47,8 @@ RAGFlow is a fully featured Retrieval-Augmented Generation chatbot that lets you
 ### 1. Clone & Install
 
 ```bash
-git clone <your-repo-url>
-cd ragflow
+git clone https://github.com/Rup35h-05/Ragflow.git
+cd Ragflow
 
 python -m venv venv
 source venv/bin/activate  # Windows: venv\Scripts\activate
