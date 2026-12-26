@@ -1,11 +1,11 @@
-"""Text embedding via Google Gemini text-embedding-004 model."""
+"""Text embedding via Google Gemini gemini-embedding-001 model."""
 
 from __future__ import annotations
 
 import time
 import logging
 
-from google import genai
+from ragflow.gemini import make_client
 
 logger = logging.getLogger(__name__)
 
@@ -15,7 +15,7 @@ _BASE_BACKOFF = 1.0  # seconds
 
 
 def embed_texts(texts: list[str], api_key: str) -> list[list[float]]:
-    """Embed a list of texts using Gemini text-embedding-004.
+    """Embed a list of texts using Gemini gemini-embedding-001.
 
     Texts are batched in groups of 100 to stay within API limits.
     Each batch is retried up to 3 times with exponential backoff on
@@ -32,7 +32,7 @@ def embed_texts(texts: list[str], api_key: str) -> list[list[float]]:
     Raises:
         RuntimeError: If embedding fails after all retries.
     """
-    client = genai.Client(api_key=api_key)
+    client = make_client(api_key)
     all_embeddings: list[list[float]] = []
 
     for batch_start in range(0, len(texts), _BATCH_SIZE):

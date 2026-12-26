@@ -10,11 +10,18 @@ RAGFlow is a fully featured Retrieval-Augmented Generation chatbot that lets you
 
 - **📄 PDF Upload & Processing** — Drag-and-drop PDF upload with intelligent page-aware text chunking
 - **🧠 Gemini-Powered RAG** — Uses Gemini 3.1 Flash-Lite for generation and gemini-embedding-001 for semantic search
-- **📍 Source Citations** — Every answer shows exactly which pages and passages were used
+- **📷 Scans & Photos** — Reads scanned PDFs, JPG and PNG with Tesseract OCR, and falls back to Gemini for handwriting
+- **🧮 Equations & Diagrams** — Gemini sees images of the relevant pages, not just their extracted text
+- **🖼️ Diagrams in Answers** — Shows the matching diagrams and tables from your PDFs under each answer, rejoined if a page break split them
+- **📍 Verified Citations** — Click a citation to open the PDF page with the quoted sentence highlighted; quotes that aren't in the PDF are flagged
+- **👀 Document Preview** — Click a document to flip through its pages
+- **🎯 Confidence Rating** — A second check rates each answer High, Medium or Low and lists statements the documents don't back up
+- **📝 Exam Mode** — Answers every question in a question bank from your notes, with citations, a list of gaps and PDF export
 - **💾 Local Vector Store** — ChromaDB runs locally, no external database accounts needed
 - **📚 Multi-Document Support** — Upload and query across multiple documents
 - **💬 Conversation Memory** — Multi-turn conversations with context awareness
-- **🎨 Modern Chat UI** — Dark glassmorphism design with smooth animations
+- **🎨 Modern Chat UI** — Glassmorphism design with a purple dark theme and a sunset orange light theme
+- **🔒 Private Visitors** — On a public site, each visitor has their own documents and a sample to try
 - **🚀 Deploy-Ready** — Docker + Gunicorn configuration included
 
 ---
@@ -33,9 +40,15 @@ source venv/bin/activate  # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
+To read scans and photos, also install Tesseract (`brew install tesseract` or
+`apt install tesseract-ocr`). Without it, Gemini reads every scanned page, which uses more quota.
+
 ### 2. Get a Gemini API Key
 
 Get your free API key from [Google AI Studio](https://aistudio.google.com/apikey).
+
+To use one key for everyone, run `cp .env.example .env` and replace the placeholder in
+`.env` with the key. The page then hides its key box. Git ignores `.env`, so the key stays out of your repository.
 
 ### 3. Run
 
@@ -43,11 +56,11 @@ Get your free API key from [Google AI Studio](https://aistudio.google.com/apikey
 python server.py
 ```
 
-Open **http://localhost:5001** in your browser.
+Open **http://localhost:5002** in your browser.
 
 ### 4. Use
 
-1. Enter your Gemini API key in the sidebar
+1. Enter your Gemini API key in the sidebar (not needed if the server has one, see below)
 2. Upload a PDF document
 3. Start asking questions!
 
@@ -60,14 +73,23 @@ ragflow/
 ├── server.py              # Flask API server
 ├── ragflow/               # Core RAG engine
 │   ├── pdf_reader.py      # PDF text extraction with page tracking
+│   ├── citations.py       # Quote checking and page rendering
+│   ├── confidence.py      # Confidence rating rules
+│   ├── figures.py         # Finds and crops diagrams for answers
+│   ├── scans.py           # OCR for scanned pages and photos
 │   ├── chunker.py         # Sentence-aware text chunking with overlap
+│   ├── gemini.py          # Gemini client with time limits
 │   ├── embeddings.py      # Gemini embedding wrapper with retry logic
+│   ├── workspaces.py      # Separate documents for each visitor
 │   ├── store.py           # ChromaDB vector store manager
 │   └── brain.py           # RAG orchestrator (retrieval + generation)
 ├── static/                # Frontend SPA
 │   ├── index.html         # Chat interface
-│   ├── styles.css         # Dark glassmorphism theme
+│   ├── styles.css         # Dark and light glassmorphism themes
+│   ├── exam.js            # Exam mode
 │   └── app.js             # Client-side logic
+├── sample/                # Document every visitor starts with
+├── .env.example           # Template for the server's API key
 ├── Dockerfile             # Production deployment
 └── requirements.txt       # Python dependencies
 ```
@@ -117,8 +139,23 @@ User Question
 
 ```bash
 docker build -t ragflow .
-docker run -p 5001:5001 ragflow
+docker run -p 5001:5001 --env-file .env ragflow
 ```
+
+Open **http://localhost:5001**. On a hosting service, add `GEMINI_API_KEY` to its environment
+variables or secrets instead. The server also follows the host's `PORT` variable.
+
+Before sharing a public link, know that:
+
+- Everyone who opens it uses your key's quota. Use a key from a Google project without billing, so
+  the worst case is reaching the free limit.
+- Each visitor sees only their own uploads, plus a sample document. They are recognised by a
+  cookie, and their documents are deleted after about 7 days without a visit. You, as the owner of
+  the server, can still open its files.
+- The sample needs `GEMINI_API_KEY` on the server. Replace the PDF in `sample/` to use your own
+  (and update `SAMPLE_PDF` in `server.py` if its name changes).
+- Documents are kept in `uploads/` and `chroma_data/`. Without a persistent disk, they are lost
+  whenever the host restarts the app.
 
 ---
 
@@ -127,9 +164,14 @@ docker run -p 5001:5001 ragflow
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/` | GET | Serve the web UI |
-| `/api/upload` | POST | Upload and process a PDF |
+| `/api/upload` | POST | Upload and process a PDF or photo |
 | `/api/chat` | POST | Send a question, get an answer with sources |
+| `/api/confidence` | POST | Rate how well an answer is backed by its pages |
+| `/api/exam/questions` | POST | List the questions in a question bank |
+| `/api/exam/answer` | POST | Answer one exam question from chosen documents |
 | `/api/documents` | GET | List all indexed documents |
+| `/api/documents/<name>/pages/<page>` | POST | Render a page, optionally locating a quote on it |
+| `/api/documents/<name>/pages/<page>/figure?box=left,top,width,height` | GET | Crop a diagram out of a page |
 | `/api/documents/<name>` | DELETE | Remove a document |
 
 ---

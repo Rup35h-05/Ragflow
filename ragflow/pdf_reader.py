@@ -2,7 +2,29 @@
 
 from __future__ import annotations
 
-import fitz  # PyMuPDF
+import json
+import threading
+
+import pymupdf as fitz
+
+# PyMuPDF is not thread-safe, so every use of it must hold this lock.
+PDF_LOCK = threading.Lock()
+
+# Attachment in which ragflow.scans records the scanned pages of a PDF.
+SCAN_ATTACHMENT = "ragflow-scans.json"
+
+
+def scan_info(doc) -> dict[int, dict]:
+    """Return ``{page number: {"source": "ocr" | "gemini", "text": ...}}``."""
+    if SCAN_ATTACHMENT not in doc.embfile_names():
+        return {}
+    return {int(n): page for n, page in json.loads(doc.embfile_get(SCAN_ATTACHMENT)).items()}
+
+
+def page_text(page, scan: dict | None) -> str:
+    """Return a page's text, including text that Gemini read from a scan."""
+    own = page.get_text("text").strip()
+    return f"{own}\n{scan['text']}".strip() if scan and "text" in scan else own
 
 
 def extract_pages(pdf_path: str) -> list[dict]:
@@ -20,21 +42,22 @@ def extract_pages(pdf_path: str) -> list[dict]:
         FileNotFoundError: If *pdf_path* does not exist.
         RuntimeError: If the PDF cannot be opened or parsed.
     """
-    try:
-        doc = fitz.open(pdf_path)
-    except Exception as exc:
-        raise RuntimeError(f"Failed to open PDF '{pdf_path}': {exc}") from exc
+    with PDF_LOCK:
+        try:
+            doc = fitz.open(pdf_path)
+        except Exception as exc:
+            raise RuntimeError(f"Failed to open PDF '{pdf_path}': {exc}") from exc
 
-    pages: list[dict] = []
-    try:
-        for page_number in range(len(doc)):
-            page = doc[page_number]
-            text = page.get_text("text") or ""
-            pages.append({
-                "page_num": page_number + 1,  # 1-based
-                "text": text.strip(),
-            })
-    finally:
-        doc.close()
+        pages: list[dict] = []
+        try:
+            scans = scan_info(doc)
+            for page_number in range(len(doc)):
+                page = doc[page_number]
+                pages.append({
+                    "page_num": page_number + 1,  # 1-based
+                    "text": page_text(page, scans.get(page_number + 1)),
+                })
+        finally:
+            doc.close()
 
-    return pages
+        return pages
