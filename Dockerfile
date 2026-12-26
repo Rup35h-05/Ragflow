@@ -5,6 +5,8 @@ WORKDIR /app
 # Install system dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
+    tesseract-ocr \
+    tesseract-ocr-osd \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Python dependencies
@@ -17,8 +19,9 @@ COPY . .
 # Create necessary directories
 RUN mkdir -p uploads chroma_data
 
-# Expose port
+# Hosts that choose the port themselves set PORT
 EXPOSE 5001
 
-# Run with gunicorn
-CMD ["gunicorn", "--bind", "0.0.0.0:5001", "--workers", "2", "--timeout", "120", "server:app"]
+# One worker only: ChromaDB and the PDF lock live inside a single process, so a
+# second worker would miss documents uploaded through the first. Threads share both.
+CMD exec gunicorn --bind "0.0.0.0:${PORT:-5001}" --workers 1 --threads 8 --timeout 120 server:app

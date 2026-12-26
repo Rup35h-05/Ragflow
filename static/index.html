@@ -8,6 +8,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/styles.css">
+  <script>
+    // Runs before the page is drawn, so a chosen theme never flashes the other one
+    document.documentElement.dataset.theme = localStorage.getItem('ragflow_theme') || '';
+  </script>
 </head>
 <body>
   <!-- Mobile Hamburger Toggle -->
@@ -28,7 +32,7 @@
         <header class="sidebar-brand">
           <div class="brand-icon">
             <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="url(#brandGrad)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <defs><linearGradient id="brandGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#6366f1"/><stop offset="100%" stop-color="#a855f7"/></linearGradient></defs>
+              <defs><linearGradient id="brandGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" style="stop-color: var(--icon-start)"/><stop offset="100%" style="stop-color: var(--icon-end)"/></linearGradient></defs>
               <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/>
               <polyline points="14 2 14 8 20 8"/>
               <line x1="16" y1="13" x2="8" y2="13"/>
@@ -42,8 +46,8 @@
           </div>
         </header>
 
-        <!-- API Key Section -->
-        <section class="sidebar-section">
+        <!-- API Key Section (hidden when the server has its own key) -->
+        <section class="sidebar-section" id="apiKeySection">
           <label class="section-label">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
@@ -71,7 +75,7 @@
             Upload Document
           </label>
           <div class="upload-zone" id="uploadZone">
-            <input type="file" id="fileInput" accept=".pdf" hidden>
+            <input type="file" id="fileInput" accept=".pdf,.jpg,.jpeg,.png" hidden>
             <div class="upload-zone-content">
               <div class="upload-icon">
                 <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
@@ -81,10 +85,11 @@
                   <polyline points="9 15 12 12 15 15"/>
                 </svg>
               </div>
-              <span class="upload-text">Upload PDF</span>
+              <span class="upload-text">Upload PDF or photo</span>
               <span class="upload-hint">Drag &amp; drop or click to browse</span>
             </div>
           </div>
+          <p class="upload-hint" id="privacyNote" hidden>Other visitors can't see your documents.</p>
           <!-- Progress Bar -->
           <div class="upload-progress" id="uploadProgress">
             <div class="progress-bar">
@@ -123,6 +128,11 @@
           <h2 class="header-title">RAGFlow</h2>
           <p class="header-subtitle">RAG-Powered Document Intelligence</p>
         </div>
+        <div class="view-tabs" role="group" aria-label="View">
+          <button type="button" class="view-tab" data-view="chat" aria-pressed="true">Chat</button>
+          <button type="button" class="view-tab" data-view="exam" aria-pressed="false">Exam mode</button>
+        </div>
+        <button type="button" class="theme-toggle" id="themeToggle"></button>
         <div class="header-status">
           <span class="status-dot"></span>
           <span class="status-text">Ready</span>
@@ -135,14 +145,14 @@
         <div class="welcome-screen" id="welcomeScreen">
           <div class="welcome-icon">
             <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="url(#welcomeGrad)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
-              <defs><linearGradient id="welcomeGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#6366f1"/><stop offset="50%" stop-color="#8b5cf6"/><stop offset="100%" stop-color="#a855f7"/></linearGradient></defs>
+              <defs><linearGradient id="welcomeGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" style="stop-color: var(--icon-start)"/><stop offset="50%" style="stop-color: var(--icon-middle)"/><stop offset="100%" style="stop-color: var(--icon-end)"/></linearGradient></defs>
               <circle cx="12" cy="12" r="10"/>
               <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
               <line x1="12" y1="17" x2="12.01" y2="17"/>
             </svg>
           </div>
           <h2 class="welcome-title">Ask your documents anything</h2>
-          <p class="welcome-desc">Upload PDFs and start asking questions. RAGFlow will find relevant passages and generate intelligent answers grounded in your documents.</p>
+          <p class="welcome-desc">Upload PDFs or photos of notes and start asking questions. RAGFlow will find relevant passages and generate intelligent answers grounded in your documents.</p>
           <div class="welcome-features">
             <div class="feature-pill">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
@@ -160,6 +170,41 @@
         </div>
 
         <!-- Messages will be rendered here by JS -->
+      </div>
+
+      <!-- Exam Mode -->
+      <div class="exam-view hidden" id="examView">
+        <div class="exam-setup">
+          <h2>Answer a question bank from your notes</h2>
+          <p>Every answer cites your notes, and you see which questions they don't cover.</p>
+          <p class="exam-need-docs">Upload a question bank and at least one set of notes to begin. Photos work too.</p>
+          <div class="exam-form hidden">
+            <label class="exam-label" for="examBank">Question bank</label>
+            <select id="examBank"></select>
+            <fieldset>
+              <legend class="exam-label">Answer from these notes</legend>
+              <div class="exam-notes"></div>
+            </fieldset>
+            <button type="button" class="exam-button primary exam-find">Find questions</button>
+          </div>
+        </div>
+        <div class="exam-paper hidden">
+          <header class="exam-toolbar">
+            <div>
+              <h2 class="exam-title"></h2>
+              <p class="exam-notes-used"></p>
+            </div>
+            <div class="exam-actions">
+              <button type="button" class="exam-button exam-run"></button>
+              <button type="button" class="exam-button exam-export">Save as PDF</button>
+              <button type="button" class="exam-button exam-new">New exam</button>
+            </div>
+            <progress class="exam-bar" aria-label="Questions answered"></progress>
+            <p class="exam-progress" role="status"></p>
+            <div class="exam-gaps"></div>
+          </header>
+          <ol class="exam-questions"></ol>
+        </div>
       </div>
 
       <!-- Input Area -->
@@ -183,9 +228,30 @@
     </main>
   </div>
 
+  <!-- Page Viewer (documents and citations) -->
+  <dialog class="page-viewer" id="pageViewer" aria-labelledby="viewerTitle">
+    <div class="viewer-panel">
+      <header class="viewer-header">
+        <h3 class="viewer-title" id="viewerTitle"></h3>
+        <button type="button" class="viewer-close" aria-label="Close">&times;</button>
+      </header>
+      <p class="viewer-quote"></p>
+      <p class="viewer-status" role="status"></p>
+      <div class="viewer-scroll" tabindex="0" aria-label="Page">
+        <div class="viewer-page"><img alt=""></div>
+      </div>
+      <nav class="viewer-nav" aria-label="Pages">
+        <button type="button" class="viewer-prev">Previous</button>
+        <label>Page <input type="number" class="viewer-page-input" min="1" inputmode="numeric"> of <span class="viewer-page-count"></span></label>
+        <button type="button" class="viewer-next">Next</button>
+      </nav>
+    </div>
+  </dialog>
+
   <!-- Toast Container -->
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/static/app.js"></script>
+  <script src="/static/exam.js"></script>
 </body>
 </html>
