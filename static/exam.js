@@ -365,7 +365,7 @@
 
     return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + app.escapeHTML(exam.bank.replace(/\.pdf$/i, '')) + ' - answers</title><style>' +
       'body{font:11pt/1.5 Georgia,serif;color:#000;margin:0}@page{margin:18mm}h1{font-size:17pt;margin:0 0 4pt}' +
-      'h2{font-size:12pt;margin:18pt 0 6pt;break-after:avoid}pre{white-space:pre-wrap}ul{list-style:none;padding:0;margin:6pt 0}' +
+      'h2{font-size:12pt;margin:18pt 0 6pt;break-after:avoid}pre{white-space:pre-wrap}ul,ol{margin:6pt 0;padding-left:18pt}ul.small{list-style:none;padding:0}' +
       'figure{margin:10pt 0;break-inside:avoid}figure button{display:block;width:100%;padding:0;border:0;background:none}' +
       'figure img{display:block;max-width:100%;max-height:220mm;margin:0 auto}figcaption{font-size:9pt;color:#444;text-align:center;overflow-wrap:anywhere}' +
       '.small{font-size:9pt;color:#444;overflow-wrap:anywhere}</style></head><body><h1>' + app.escapeHTML(exam.bank) + '</h1>' +
